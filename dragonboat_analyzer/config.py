@@ -116,3 +116,55 @@ SPEED_DROP_SEVERE = 0.20
 
 # 多轮比赛顺序
 MULTI_ROUND_ORDER = [RaceType.MORNING, RaceType.AFTERNOON, RaceType.PRELIMINARY, RaceType.FINAL]
+
+# ========== 训练复盘配置 ==========
+# 训练小节目标桨频范围 (桨/分钟)
+TRAINING_TARGET_STROKE_RATE = {
+    "起步十桨": (85, 95),
+    "转弯前": (70, 78),
+    "转弯后": (78, 85),
+    "冲刺段": (90, 100),
+    "节奏恢复": (65, 72),
+    "高强度区间": (85, 92),
+}
+
+# 训练小节鼓点响应时间目标 (毫秒)
+TRAINING_TARGET_DRUM_RESPONSE = {
+    "起步十桨": 50,
+    "转弯前": 80,
+    "转弯后": 60,
+    "冲刺段": 40,
+    "节奏恢复": 100,
+    "高强度区间": 50,
+}
+
+# 训练小节恢复间隔目标 (秒)
+TRAINING_TARGET_RECOVERY_INTERVAL = {
+    "起步十桨": (0.8, 1.0),
+    "转弯前": (1.0, 1.2),
+    "转弯后": (0.9, 1.1),
+    "冲刺段": (0.7, 0.9),
+    "节奏恢复": (1.2, 1.5),
+    "高强度区间": (0.8, 1.0),
+}
+
+# 训练小节距离范围 (米)
+TRAINING_SEGMENT_DISTANCE = {
+    "起步十桨": 50,
+    "转弯前": 80,
+    "转弯后": 80,
+    "冲刺段": 100,
+    "节奏恢复": 60,
+    "高强度区间": 100,
+}
+
+# 异常片段判定阈值
+ANOMALY_DETECTION_THRESHOLDS = {
+    "min_stroke_rate_deviation": 0.15,
+    "min_drum_response_deviation": 0.3,
+    "min_rhythm_stability": 0.7,
+    "min_segment_gap_score": 0.2,
+}
+
+# 训练建议时长估计（每个训练小节的预计训练时间，分钟）
+TRAINING_SESSION_DURATION_PER_SEGMENT = 8

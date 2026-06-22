@@ -13,6 +13,7 @@ from dragonboat_analyzer.comparison import TeamComparator, TrainingAdvisor, Mult
 from dragonboat_analyzer.report_generator import ReportGenerator
 from dragonboat_analyzer.sample_data import SampleDataGenerator
 from dragonboat_analyzer.data_loader import DataLoader, DataLoaderError
+from dragonboat_analyzer.training_replay import TrainingReplayAnalyzer
 from dragonboat_analyzer.models import RaceType
 
 
@@ -72,6 +73,7 @@ def analyze_single_team(team_data):
     rhythm_analyzer = RhythmAnalyzer()
     metrics_calc = MetricsCalculator()
     advisor = TrainingAdvisor()
+    replay_analyzer = TrainingReplayAnalyzer()
 
     cleaned = cleaner.clean(team_data)
     segments = rhythm_analyzer.analyze(cleaned)
@@ -79,8 +81,9 @@ def analyze_single_team(team_data):
     suggestions = advisor.generate_suggestions(cleaned, segments, metrics)
     cause_analysis = advisor.analyze_performance_causes(metrics)
     training_priorities = advisor.generate_training_priorities(segments, metrics)
+    training_replay = replay_analyzer.generate_replay(cleaned, segments, metrics)
 
-    return cleaned, segments, metrics, suggestions, cause_analysis, training_priorities
+    return cleaned, segments, metrics, suggestions, cause_analysis, training_priorities, training_replay
 
 
 def load_team_data(args, verbose=False):
@@ -165,7 +168,7 @@ def run_analysis(args):
             if args.verbose:
                 print(race_header)
 
-            cleaned, segments, metrics, suggestions, cause_analysis, training_priorities = analyze_single_team(team_data)
+            cleaned, segments, metrics, suggestions, cause_analysis, training_priorities, training_replay = analyze_single_team(team_data)
             pattern = comparator._analyze_rhythm_pattern(segments, metrics)
 
             team_results_for_rounds[team_data.race_type] = (cleaned, segments, metrics)
@@ -184,11 +187,15 @@ def run_analysis(args):
             priority_report = reporter.generate_training_priority_report(training_priorities)
             all_report_parts.append(priority_report)
 
+            replay_report = reporter.generate_training_replay_report(training_replay)
+            all_report_parts.append(replay_report)
+
             if args.verbose:
                 print(team_report)
                 print(env_report)
                 print(causes_report)
                 print(priority_report)
+                print(replay_report)
 
         all_team_results[team_name] = team_results_for_rounds
 
@@ -208,7 +215,7 @@ def run_analysis(args):
         all_metrics = []
         team_results_for_compare = {}
         for team_data in race_teams:
-            cleaned, segments, metrics, _, _, _ = analyze_single_team(team_data)
+            cleaned, segments, metrics, _, _, _, _ = analyze_single_team(team_data)
             team_results_for_compare[team_data.team_name] = (cleaned, segments, metrics)
             all_metrics.append(metrics)
 
@@ -262,7 +269,7 @@ def run_analysis(args):
             all_report_parts.append(reason_line)
 
         for rt, (cleaned, segments, metrics) in team_rounds.items():
-            _, _, _, suggestions, _, training_priorities = analyze_single_team(
+            _, _, _, suggestions, _, training_priorities, _ = analyze_single_team(
                 next(t for t in teams if t.team_name == team_name and t.race_type == rt)
             )
             high_priority = [s for s in suggestions if s.priority in ["紧急", "高"]]

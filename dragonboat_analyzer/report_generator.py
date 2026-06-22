@@ -6,7 +6,8 @@ from datetime import datetime
 from .models import (
     CleanedTeamData, RhythmSegment, PerformanceMetrics,
     TrainingSuggestion, TeamComparison, RaceType,
-    MultiRoundComparison, TrainingPriority, PerformanceDropCause
+    MultiRoundComparison, TrainingPriority, PerformanceDropCause,
+    TrainingReplayReport, TrainingSegment
 )
 from .config import RACE_SEGMENTS, MULTI_ROUND_ORDER
 
@@ -621,3 +622,108 @@ class ReportGenerator:
     ) -> List[RaceType]:
         """按表现排序轮次"""
         return sorted(rounds.keys(), key=lambda rt: self._calc_round_score(rounds[rt]), reverse=True)
+
+    def generate_training_replay_report(
+        self, replay_report: TrainingReplayReport
+    ) -> str:
+        """生成完整的训练复盘报告"""
+        sections = []
+
+        header = f"{'='*70}\n"
+        header += f"{' '*18}🎯 {replay_report.team_name} - {replay_report.race_type.value} 训练复盘 🎯\n"
+        header += f"{'='*70}\n"
+        header += f"📅 生成时间: {replay_report.generation_time.strftime('%Y-%m-%d %H:%M:%S')}\n"
+        header += f"📊 来源分段: {', '.join([f'分段{id}' for id in replay_report.source_rhythm_segments]) if replay_report.source_rhythm_segments else '全赛段'}"
+        sections.append(header)
+
+        summary_section = self._generate_training_replay_summary(replay_report)
+        sections.append(summary_section)
+
+        details_section = self._generate_training_replay_details(replay_report)
+        sections.append(details_section)
+
+        return "\n\n".join(sections)
+
+    def _generate_training_replay_summary(
+        self, replay_report: TrainingReplayReport
+    ) -> str:
+        """生成教练用摘要部分"""
+        summary = replay_report.summary
+        section = "【📋 教练摘要】\n"
+        section += f"{'-'*70}\n"
+
+        section += f"  📈 训练小节总数: {summary.total_segments} 段\n"
+        section += f"  ⚠️  关键问题数: {summary.critical_issues_count} 个\n"
+        section += f"  📊 平均性能差距: {summary.avg_performance_gap:.1%}\n"
+        section += f"  ⏱️  建议训练时长: {summary.estimated_training_time_min} 分钟\n\n"
+
+        if summary.segment_type_breakdown:
+            section += "  📂 训练类型分布:\n"
+            for seg_type, count in summary.segment_type_breakdown.items():
+                section += f"     • {seg_type}: {count}段\n"
+            section += "\n"
+
+        if summary.key_training_focus:
+            section += "  🎯 核心训练重点:\n"
+            for i, focus in enumerate(summary.key_training_focus, 1):
+                section += f"     {i}. {focus}\n"
+            section += "\n"
+
+        section += f"  ✨ 预期提升效果: {summary.expected_improvement}\n"
+
+        return section
+
+    def _generate_training_replay_details(
+        self, replay_report: TrainingReplayReport
+    ) -> str:
+        """生成可追溯到原始时间点的明细部分"""
+        section = "【📝 训练小节明细（含原始数据追溯）】\n"
+        section += f"{'-'*70}\n"
+
+        if not replay_report.training_segments:
+            section += "  ✨ 整体表现优秀，暂无需要专项训练小节\n"
+            return section
+
+        sorted_segments = sorted(
+            replay_report.training_segments,
+            key=lambda s: s.performance_gap,
+            reverse=True
+        )
+
+        for i, seg in enumerate(sorted_segments, 1):
+            gap_rating = "🔴 严重" if seg.performance_gap > 0.4 else "🟠 中等" if seg.performance_gap > 0.2 else "🟡 轻微"
+            section += f"\n  {gap_rating} 训练小节 {i}: {seg.segment_name} [{seg.segment_type.value}]\n"
+            section += f"     性能差距: {seg.performance_gap:.1%}\n"
+            section += f"     距离范围: {int(seg.start_distance):.0f}-{int(seg.end_distance):.0f}m\n"
+
+            if seg.start_timestamp and seg.end_timestamp:
+                section += f"     时间范围: {seg.start_timestamp.strftime('%H:%M:%S')} - {seg.end_timestamp.strftime('%H:%M:%S')}\n"
+
+            section += f"\n     🎯 目标指标 vs 实际表现:\n"
+            section += f"        桨频: 目标{seg.target_stroke_rate_min:.0f}-{seg.target_stroke_rate_max:.0f} 桨/分  vs  实际{seg.actual_avg_stroke_rate:.1f} 桨/分\n"
+            section += f"        鼓点响应: 目标≤{seg.target_drum_response_max*1000:.0f}ms  vs  实际{seg.actual_drum_response_time*1000:.0f}ms\n"
+            section += f"        恢复间隔: 目标{seg.target_recovery_interval_min:.2f}-{seg.target_recovery_interval_max:.2f}s  vs  实际{seg.actual_recovery_interval:.2f}s\n"
+
+            section += f"\n     📊 辅助指标:\n"
+            section += f"        平均船速: {seg.avg_boat_speed:.2f} m/s\n"
+            section += f"        节奏稳定性: {seg.rhythm_stability:.1%}\n"
+            section += f"        同步度: {seg.synchronization:.1%}\n"
+
+            if seg.primary_issue:
+                section += f"\n     ❗ 主要问题: {seg.primary_issue}\n"
+
+            section += f"     💪 训练重点: {seg.training_focus}\n"
+
+            if seg.source_chaos_points:
+                section += f"\n     🔗 关联乱桨点:\n"
+                for pos, desc in seg.source_chaos_points[:3]:
+                    section += f"        📍 {int(pos)}m: {desc}\n"
+
+            if seg.raw_data_refs:
+                section += f"\n     📌 原始数据追溯（距离, 时间点):\n"
+                for dist, timestamp in seg.raw_data_refs[:5]:
+                    section += f"        • {dist:.0f}m @ {timestamp.strftime('%H:%M:%S.%f')[:-3]}\n"
+
+            section += f"     {'-'*60}\n"
+
+        return section

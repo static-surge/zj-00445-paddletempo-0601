@@ -231,3 +231,60 @@ class AnalysisReport:
     rhythm_segments: List[RhythmSegment]
     metrics: PerformanceMetrics
     suggestions: List[TrainingSuggestion]
+
+
+class TrainingSegmentType(str, Enum):
+    START_TEN_STROKES = "起步十桨"
+    BEFORE_TURN = "转弯前"
+    AFTER_TURN = "转弯后"
+    SPRINT_SECTION = "冲刺段"
+    RHYTHM_RECOVERY = "节奏恢复"
+    HIGH_INTENSITY = "高强度区间"
+
+
+@dataclass
+class TrainingSegment:
+    segment_id: int
+    segment_type: TrainingSegmentType
+    segment_name: str
+    start_distance: float
+    end_distance: float
+    start_timestamp: Optional[datetime] = None
+    end_timestamp: Optional[datetime] = None
+    actual_avg_stroke_rate: float = 0.0
+    target_stroke_rate_min: float = 0.0
+    target_stroke_rate_max: float = 0.0
+    actual_drum_response_time: float = 0.0
+    target_drum_response_max: float = 0.0
+    actual_recovery_interval: float = 0.0
+    target_recovery_interval_min: float = 0.0
+    target_recovery_interval_max: float = 0.0
+    avg_boat_speed: float = 0.0
+    rhythm_stability: float = 0.0
+    synchronization: float = 0.0
+    performance_gap: float = 0.0
+    primary_issue: str = ""
+    training_focus: str = ""
+    source_chaos_points: List[Tuple[float, str]] = field(default_factory=list)
+    raw_data_refs: List[Tuple[float, datetime]] = field(default_factory=list)
+
+
+@dataclass
+class TrainingReplaySummary:
+    total_segments: int
+    segment_type_breakdown: Dict[str, int]
+    avg_performance_gap: float
+    critical_issues_count: int
+    key_training_focus: List[str]
+    estimated_training_time_min: int
+    expected_improvement: str
+
+
+@dataclass
+class TrainingReplayReport:
+    team_name: str
+    race_type: RaceType
+    summary: TrainingReplaySummary
+    training_segments: List[TrainingSegment]
+    source_rhythm_segments: List[int]
+    generation_time: datetime = field(default_factory=datetime.now)
