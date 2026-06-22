@@ -64,16 +64,24 @@ class DataCleaner:
     def _clean_segment_times(self, records: List[SegmentTimeRecord]) -> List[SegmentTimeRecord]:
         """清洗分段时间数据"""
         if not records:
-            self.data_issues.append("分段时间数据完全缺失")
+            self.data_issues.append(
+                "【数据缺失】分段时间数据完全缺失。"
+                "这将导致无法计算总用时和平均速度，建议检查原始采集记录。"
+            )
             return []
 
         cleaned = []
+        missing_count = 0
         
         for seg_id, (start, end, name) in enumerate(RACE_SEGMENTS):
             seg_records = [r for r in records if r.segment_id == seg_id]
             
             if not seg_records:
-                self.data_issues.append(f"分段{seg_id}({name}): 数据缺失")
+                missing_count += 1
+                self.data_issues.append(
+                    f"【数据缺失】分段{seg_id}({name}，{start}-{end}米): 无任何记录。"
+                    f"系统已用默认值补全，但可信度降低。建议检查该分段的计时记录。"
+                )
                 cleaned.append(SegmentTimeRecord(
                     segment_id=seg_id,
                     start_distance=start,
@@ -87,7 +95,10 @@ class DataCleaner:
             
             seg_records_sorted = sorted(seg_records, key=lambda x: x.timestamp)
             if seg_records != seg_records_sorted:
-                self.cleaning_notes.append(f"分段{seg_id}({name}): 时间戳已重新排序")
+                self.cleaning_notes.append(
+                    f"【时间戳乱序】分段{seg_id}({name}): 原始记录时间戳未按时间顺序排列。"
+                    f"系统已自动按时间重新排序。"
+                )
             
             for r in seg_records_sorted:
                 r = self._apply_recorder_calibration(r)
@@ -100,12 +111,19 @@ class DataCleaner:
     def _clean_drum_records(self, records: List[DrumRecord]) -> List[DrumRecord]:
         """清洗鼓点记录"""
         if not records:
-            self.data_issues.append("鼓点记录完全缺失")
+            self.data_issues.append(
+                "【数据缺失】鼓点记录完全缺失。"
+                "这将影响鼓桨同步度分析，建议检查鼓手记录设备或安排记录员。"
+            )
             return []
 
         sorted_records = sorted(records, key=lambda x: x.timestamp)
         if sorted_records != records:
-            self.cleaning_notes.append("鼓点记录: 时间戳已重新排序")
+            out_of_order = sum(1 for a, b in zip(records, sorted_records) if a != b)
+            self.cleaning_notes.append(
+                f"【时间戳乱序】鼓点记录: 检测到{out_of_order}条记录时间戳乱序。"
+                f"系统已自动按时间重新排序，但建议检查原始记录顺序。"
+            )
 
         cleaned = []
         prev_timestamp = None
@@ -138,12 +156,19 @@ class DataCleaner:
     def _clean_paddle_records(self, records: List[PaddleRecord]) -> List[PaddleRecord]:
         """清洗划桨记录"""
         if not records:
-            self.data_issues.append("划桨记录完全缺失")
+            self.data_issues.append(
+                "【数据缺失】划桨记录完全缺失。"
+                "这将影响桨频、节奏稳定性等核心指标计算，建议检查划桨计数设备。"
+            )
             return []
 
         sorted_records = sorted(records, key=lambda x: x.timestamp)
         if sorted_records != records:
-            self.cleaning_notes.append("划桨记录: 时间戳已重新排序")
+            out_of_order = sum(1 for a, b in zip(records, sorted_records) if a != b)
+            self.cleaning_notes.append(
+                f"【时间戳乱序】划桨记录: 检测到{out_of_order}条记录时间戳乱序。"
+                f"系统已自动按时间重新排序，但建议检查原始记录顺序。"
+            )
 
         cleaned = []
         prev_timestamp = None
@@ -176,12 +201,19 @@ class DataCleaner:
     def _clean_speed_records(self, records: List[SpeedRecord]) -> List[SpeedRecord]:
         """清洗船速记录"""
         if not records:
-            self.data_issues.append("船速记录完全缺失")
+            self.data_issues.append(
+                "【数据缺失】船速记录完全缺失。"
+                "这将影响速度分析和冲刺效率评估，建议检查GPS或测速设备。"
+            )
             return []
 
         sorted_records = sorted(records, key=lambda x: x.timestamp)
         if sorted_records != records:
-            self.cleaning_notes.append("船速记录: 时间戳已重新排序")
+            out_of_order = sum(1 for a, b in zip(records, sorted_records) if a != b)
+            self.cleaning_notes.append(
+                f"【时间戳乱序】船速记录: 检测到{out_of_order}条记录时间戳乱序。"
+                f"系统已自动按时间重新排序，但建议检查原始记录顺序。"
+            )
 
         cleaned = []
         for i, r in enumerate(sorted_records):
@@ -198,10 +230,19 @@ class DataCleaner:
     def _clean_weather_records(self, records: List[WeatherRecord]) -> List[WeatherRecord]:
         """清洗气象水文记录"""
         if not records:
-            self.data_issues.append("气象水文记录缺失，使用默认值")
+            self.data_issues.append(
+                "【数据缺失】气象水文记录缺失，已使用系统默认值。"
+                "这可能影响环境因素分析的准确性，建议下次比赛安排专人记录气象数据。"
+            )
             return [self._create_default_weather()]
 
         sorted_records = sorted(records, key=lambda x: x.timestamp)
+        if sorted_records != records:
+            out_of_order = sum(1 for a, b in zip(records, sorted_records) if a != b)
+            self.cleaning_notes.append(
+                f"【时间戳乱序】气象记录: 检测到{out_of_order}条记录时间戳乱序。"
+                f"系统已自动按时间重新排序。"
+            )
         return sorted_records
 
     def _apply_recorder_calibration(self, record):

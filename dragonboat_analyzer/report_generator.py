@@ -1,6 +1,8 @@
 """报告生成器 - 格式化输出分析结果"""
 
+import os
 from typing import List, Dict
+from datetime import datetime
 from .models import (
     CleanedTeamData, RhythmSegment, PerformanceMetrics,
     TrainingSuggestion, TeamComparison, RaceType
@@ -10,6 +12,62 @@ from .config import RACE_SEGMENTS
 
 class ReportGenerator:
     """分析报告生成器"""
+
+    def write_report_to_file(self, report_content: str, output_path: str) -> str:
+        """
+        将报告写入指定文件
+
+        Args:
+            report_content: 报告内容字符串
+            output_path: 输出文件路径
+
+        Returns:
+            实际写入的文件绝对路径
+
+        Raises:
+            IOError: 写入失败时抛出异常
+        """
+        try:
+            output_dir = os.path.dirname(os.path.abspath(output_path))
+            if output_dir and not os.path.exists(output_dir):
+                os.makedirs(output_dir, exist_ok=True)
+
+            with open(output_path, "w", encoding="utf-8") as f:
+                f.write(report_content)
+
+            return os.path.abspath(output_path)
+        except PermissionError:
+            raise IOError(
+                f"【权限错误】无法写入文件 '{output_path}'。"
+                f"请检查该路径是否有写入权限。"
+            )
+        except IsADirectoryError:
+            raise IOError(
+                f"【路径错误】'{output_path}' 是一个目录。"
+                f"请指定完整的文件路径（包含文件名）。"
+            )
+        except OSError as e:
+            raise IOError(
+                f"【写入失败】无法生成报告文件 '{output_path}': {e}"
+            )
+
+    def generate_report_header(
+        self,
+        title: str = "龙舟比赛节奏分析综合报告",
+        input_file: str = None,
+        data_source: str = None,
+    ) -> str:
+        """生成报告头部信息"""
+        header = "=" * 70 + "\n"
+        header += " " * 15 + f"🚣 {title} 🥁\n"
+        header += "=" * 70 + "\n"
+        header += f"📅 生成时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
+        if data_source:
+            header += f"📊 数据来源: {data_source}\n"
+        if input_file:
+            header += f"📁 输入文件: {os.path.abspath(input_file)}\n"
+        header += "=" * 70 + "\n"
+        return header
 
     def generate_full_report(
         self,
