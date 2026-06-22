@@ -1,15 +1,17 @@
-"""村队比较分析和训练建议生成模块"""
+"""村队比较分析和训练建议生成模块，含多轮比赛对比"""
 
 import statistics
 from typing import List, Dict, Tuple
 from .models import (
     PerformanceMetrics, TrainingSuggestion, TeamComparison,
-    RhythmSegment, CleanedTeamData
+    RhythmSegment, CleanedTeamData, RaceType, MultiRoundComparison,
+    TrainingPriority, PerformanceDropCause
 )
 from .config import (
     RESPONSE_LATENCY_NORMAL,
     RESPONSE_LATENCY_WARNING,
     RACE_SEGMENTS,
+    MULTI_ROUND_ORDER,
 )
 
 
@@ -201,6 +203,235 @@ class TeamComparator:
         return descriptions
 
 
+class MultiRoundComparator:
+    """多轮比赛对比分析器 - 同队上午/下午/决赛三段数据对比"""
+
+    def compare_team_rounds(
+        self,
+        team_name: str,
+        rounds_data: Dict[RaceType, Tuple[CleanedTeamData, List[RhythmSegment], PerformanceMetrics]]
+    ) -> MultiRoundComparison:
+        """对比同一支队伍在多轮比赛中的表现"""
+        rounds_metrics = {rt: m for rt, (_, _, m) in rounds_data.items()}
+        rounds_segments = {rt: segs for rt, (_, segs, _) in rounds_data.items()}
+
+        sorted_rounds = self._sort_rounds(rounds_metrics)
+        best_round = sorted_rounds[0]
+        worst_round = sorted_rounds[-1]
+
+        speed_trend = self._analyze_speed_trend(rounds_metrics)
+        rhythm_trend = self._analyze_rhythm_trend(rounds_metrics)
+        fatigue_trend = self._analyze_fatigue_trend(rounds_metrics)
+
+        improvement_areas = self._identify_improvement_areas(rounds_metrics, rounds_segments)
+
+        priority_training = self._determine_priority_training(rounds_metrics, rounds_segments)
+
+        return MultiRoundComparison(
+            team_name=team_name,
+            rounds=rounds_metrics,
+            rounds_segments=rounds_segments,
+            best_round=best_round,
+            worst_round=worst_round,
+            speed_trend=speed_trend,
+            rhythm_trend=rhythm_trend,
+            fatigue_trend=fatigue_trend,
+            improvement_areas=improvement_areas,
+            priority_training_segment=priority_training[0],
+            priority_training_reason=priority_training[1]
+        )
+
+    def _sort_rounds(self, rounds_metrics: Dict[RaceType, PerformanceMetrics]) -> List[RaceType]:
+        """按综合表现排序轮次（修正后船速、节奏一致性、冲刺效率加权）"""
+        def score(m: PerformanceMetrics) -> float:
+            speed_score = m.corrected_avg_speed if m.corrected_avg_speed > 0 else m.avg_speed
+            rhythm_score = m.rhythm_consistency_score
+            sprint_score = m.sprint_efficiency
+            sync_score = m.team_sync_score
+            return (
+                speed_score * 0.35 +
+                rhythm_score * 0.25 +
+                sprint_score * 0.25 +
+                sync_score * 0.15
+            )
+
+        sorted_items = sorted(rounds_metrics.items(), key=lambda x: score(x[1]), reverse=True)
+        return [rt for rt, _ in sorted_items]
+
+    def _analyze_speed_trend(self, rounds_metrics: Dict[RaceType, PerformanceMetrics]) -> str:
+        """分析船速变化趋势"""
+        ordered = self._get_ordered_rounds(rounds_metrics)
+        if len(ordered) < 2:
+            return "数据不足"
+
+        speeds = [rounds_metrics[rt].corrected_avg_speed or rounds_metrics[rt].avg_speed for rt in ordered]
+        if len(speeds) < 2:
+            return "数据不足"
+
+        first = speeds[0]
+        last = speeds[-1]
+        if first <= 0:
+            return "数据不足"
+
+        change_pct = (last - first) / first * 100
+
+        if change_pct > 5:
+            return f"逐轮提升 (+{change_pct:.1f}%)，状态渐入佳境"
+        elif change_pct > -3:
+            return f"基本稳定 ({change_pct:+.1f}%)，发挥平稳"
+        elif change_pct > -8:
+            return f"略有下降 ({change_pct:.1f}%)，需关注体能分配"
+        else:
+            return f"明显下滑 ({change_pct:.1f}%)，后程体能储备不足"
+
+    def _analyze_rhythm_trend(self, rounds_metrics: Dict[RaceType, PerformanceMetrics]) -> str:
+        """分析节奏一致性变化趋势"""
+        ordered = self._get_ordered_rounds(rounds_metrics)
+        if len(ordered) < 2:
+            return "数据不足"
+
+        rhythms = [rounds_metrics[rt].rhythm_consistency_score for rt in ordered]
+        first = rhythms[0]
+        last = rhythms[-1]
+        change = last - first
+
+        if change > 0.1:
+            return f"节奏控制提升明显 (+{change:.2f})，配合越来越默契"
+        elif change > -0.05:
+            return f"节奏控制基本稳定 ({change:+.2f})"
+        elif change > -0.15:
+            return f"节奏有所波动 ({change:.2f})，注意力或体能下降"
+        else:
+            return f"节奏稳定性下降明显 ({change:.2f})，需加强稳定性训练"
+
+    def _analyze_fatigue_trend(self, rounds_metrics: Dict[RaceType, PerformanceMetrics]) -> str:
+        """分析疲劳趋势变化"""
+        ordered = self._get_ordered_rounds(rounds_metrics)
+        if len(ordered) < 2:
+            return "数据不足"
+
+        fatigues = [rounds_metrics[rt].fatigue_trend for rt in ordered]
+        first = fatigues[0]
+        last = fatigues[-1]
+        change = last - first
+
+        if change < -0.1:
+            return f"抗疲劳能力提升 ({change:+.2f})，耐力进步明显"
+        elif change < 0.05:
+            return f"抗疲劳能力稳定 ({change:+.2f})"
+        elif change < 0.15:
+            return f"疲劳加剧 ({change:+.2f})，连续比赛体能消耗大"
+        else:
+            return f"疲劳严重恶化 ({change:+.2f})，急需加强耐力训练"
+
+    def _identify_improvement_areas(
+        self,
+        rounds_metrics: Dict[RaceType, PerformanceMetrics],
+        rounds_segments: Dict[RaceType, List[RhythmSegment]]
+    ) -> List[str]:
+        """识别需要改进的方面"""
+        areas = []
+
+        avg_drum_latency = statistics.mean([m.drum_latency_impact for m in rounds_metrics.values()])
+        avg_fatigue = statistics.mean([m.fatigue_impact for m in rounds_metrics.values()])
+        avg_speed_drop = statistics.mean([m.speed_drop_impact for m in rounds_metrics.values()])
+
+        if avg_drum_latency > 0.4:
+            areas.append(f"鼓点节奏控制问题突出（影响度{avg_drum_latency:.0%}），鼓手与划手配合需加强")
+        if avg_fatigue > 0.4:
+            areas.append(f"划桨疲劳问题明显（影响度{avg_fatigue:.0%}），全队体能储备不足")
+        if avg_speed_drop > 0.4:
+            areas.append(f"船速掉档频繁（影响度{avg_speed_drop:.0%}），配速策略需优化")
+
+        worst_rt = self._sort_rounds(rounds_metrics)[-1]
+        worst_m = rounds_metrics[worst_rt]
+        if worst_m.rhythm_consistency_score < 0.6:
+            areas.append(f"{worst_rt.value}节奏稳定性最差，需重点复盘该轮技术动作")
+        if worst_m.team_sync_score < 0.6:
+            areas.append(f"{worst_rt.value}全队同步度最低，划手间配合存在问题")
+
+        if not areas:
+            areas.append("整体表现均衡，继续保持系统训练")
+
+        return areas
+
+    def _determine_priority_training(
+        self,
+        rounds_metrics: Dict[RaceType, PerformanceMetrics],
+        rounds_segments: Dict[RaceType, List[RhythmSegment]]
+    ) -> Tuple[str, str]:
+        """确定下一次训练优先练习的分段"""
+        segment_scores = {}
+
+        for rt, segments in rounds_segments.items():
+            for seg in segments:
+                seg_id = seg.segment_id
+                seg_name = RACE_SEGMENTS[seg_id][2]
+
+                if seg_id not in segment_scores:
+                    segment_scores[seg_id] = {
+                        "name": seg_name,
+                        "total_score": 0.0,
+                        "count": 0,
+                        "causes": {}
+                    }
+
+                issue_score = (
+                    seg.drum_latency_score * 0.3 +
+                    seg.fatigue_score * 0.35 +
+                    seg.speed_drop_score * 0.35
+                )
+                if not seg.is_stable:
+                    issue_score += 0.2
+                if seg.has_chaos:
+                    issue_score += 0.2
+
+                segment_scores[seg_id]["total_score"] += issue_score
+                segment_scores[seg_id]["count"] += 1
+
+                for cause in seg.performance_drop_causes:
+                    cause_name = cause.value
+                    segment_scores[seg_id]["causes"][cause_name] = \
+                        segment_scores[seg_id]["causes"].get(cause_name, 0) + 1
+
+        avg_scores = []
+        for seg_id, data in segment_scores.items():
+            if data["count"] > 0:
+                avg = data["total_score"] / data["count"]
+                avg_scores.append((seg_id, data["name"], avg, data["causes"]))
+
+        avg_scores.sort(key=lambda x: x[2], reverse=True)
+
+        if not avg_scores:
+            return ("途中划段", "保持系统训练，巩固现有水平")
+
+        top_seg_id, top_seg_name, top_score, top_causes = avg_scores[0]
+
+        cause_descriptions = []
+        if top_causes:
+            sorted_causes = sorted(top_causes.items(), key=lambda x: x[1], reverse=True)
+            for cause, cnt in sorted_causes[:2]:
+                cause_descriptions.append(f"{cause}出现{cnt}次")
+
+        reason_parts = [f"该分段综合问题得分{top_score:.2f}，是所有分段中最高"]
+        if cause_descriptions:
+            reason_parts.append("，主要问题：" + "、".join(cause_descriptions))
+        reason_parts.append("，优先训练可快速提升整体成绩")
+
+        return (top_seg_name, "".join(reason_parts))
+
+    def _get_ordered_rounds(self, rounds_metrics: Dict[RaceType, PerformanceMetrics]) -> List[RaceType]:
+        """按比赛时间顺序排列轮次"""
+        ordered = []
+        for rt in MULTI_ROUND_ORDER:
+            if rt in rounds_metrics:
+                ordered.append(rt)
+        for rt in rounds_metrics.keys():
+            if rt not in ordered:
+                ordered.append(rt)
+        return ordered
+
+
 class TrainingAdvisor:
     """训练建议生成器"""
 
@@ -370,3 +601,111 @@ class TrainingAdvisor:
             ))
 
         return suggestions
+
+    def generate_training_priorities(
+        self,
+        rhythm_segments: List[RhythmSegment],
+        metrics: PerformanceMetrics
+    ) -> List[TrainingPriority]:
+        """生成分段训练优先级列表，确定下次训练先练哪一段"""
+        priorities = []
+
+        for seg in rhythm_segments:
+            seg_name = RACE_SEGMENTS[seg.segment_id][2]
+
+            priority_score = (
+                seg.drum_latency_score * 0.25 +
+                seg.fatigue_score * 0.30 +
+                seg.speed_drop_score * 0.30 +
+                (0 if seg.is_stable else 0.10) +
+                (0.05 if seg.has_chaos else 0.0) +
+                (0 if seg.synchronization >= 0.7 else (0.7 - seg.synchronization) * 0.3)
+            )
+
+            scores = {
+                PerformanceDropCause.DRUM_LATENCY: seg.drum_latency_score,
+                PerformanceDropCause.PADDLE_FATIGUE: seg.fatigue_score,
+                PerformanceDropCause.SPEED_DROP: seg.speed_drop_score,
+            }
+            sorted_causes = sorted(scores.items(), key=lambda x: x[1], reverse=True)
+            primary_issue = sorted_causes[0][0]
+            primary_score = sorted_causes[0][1]
+
+            if primary_score < 0.15 and seg.is_stable and seg.synchronization >= 0.7:
+                continue
+
+            issue_desc, training_method = self._get_priority_training_advice(
+                seg, primary_issue, seg_name
+            )
+
+            priorities.append(TrainingPriority(
+                segment_name=seg_name,
+                segment_id=seg.segment_id,
+                priority_score=priority_score,
+                primary_issue=primary_issue,
+                issue_description=issue_desc,
+                training_method=training_method
+            ))
+
+        priorities.sort(key=lambda x: x.priority_score, reverse=True)
+        return priorities
+
+    def _get_priority_training_advice(
+        self,
+        seg: RhythmSegment,
+        primary_issue: PerformanceDropCause,
+        seg_name: str
+    ) -> Tuple[str, str]:
+        """获取优先训练的具体问题描述和训练方法"""
+        if primary_issue == PerformanceDropCause.DRUM_LATENCY:
+            desc = (f"{seg_name}鼓点间隔波动明显（变异系数{seg.drum_interval_std/seg.avg_drum_interval:.1%}），"
+                    f"划手跟随困难，影响整体节奏")
+            method = (f"1. 鼓手单独训练：保持稳定鼓点间隔，连续10分钟变异系数控制在5%以内\n"
+                      f"2. 鼓桨配合训练：从60桨/分开始，每5分钟提升5桨/分，划手专注跟随\n"
+                      f"3. {seg_name}专项：该段距离反复练习，鼓手刻意保持均匀节奏")
+        elif primary_issue == PerformanceDropCause.PADDLE_FATIGUE:
+            desc = (f"{seg_name}划手疲劳度达{seg.fatigue_score:.0%}，"
+                    f"桨频从前期{max(seg.avg_stroke_rate - 5, 60):.0f}桨/分下降至{seg.avg_stroke_rate:.0f}桨/分")
+            method = (f"1. 增加该段距离的反复冲刺训练：{int(seg.end_distance - seg.start_distance)}米×8组，间歇2分钟\n"
+                      f"2. 长距离耐力训练：2000米定速划，保持桨频稳定不下降\n"
+                      f"3. 核心力量训练：平板支撑2分钟×3组、俄罗斯转体30次×3组\n"
+                      f"4. 优化体力分配：前半段控制在70%强度，保留体力给{seg_name}")
+        elif primary_issue == PerformanceDropCause.SPEED_DROP:
+            desc = (f"{seg_name}船速较前段下降{seg.speed_drop_score:.0%}，"
+                    f"实际船速{seg.avg_boat_speed:.1f}m/s，修正后{seg.corrected_speed:.1f}m/s")
+            method = (f"1. 配速训练：分段设定目标船速，使用GPS实时反馈，确保{seg_name}不低于目标\n"
+                      f"2. 划水深度训练：每桨加大入水深度，增加推水距离，保持船速不掉\n"
+                      f"3. 衔接训练：上一段结束前50米开始调整，平滑过渡到{seg_name}\n"
+                      f"4. 全队合力：强调{seg_name}每一桨都要全力，避免个别划手放松")
+        else:
+            desc = f"{seg_name}综合表现不佳，节奏稳定性{seg.rhythm_stability:.0%}，同步度{seg.synchronization:.0%}"
+            method = (f"1. {seg_name}分段反复练习10次，每次记录节奏和同步数据\n"
+                      f"2. 慢动作分解训练：以50%速度划行，强调动作一致性\n"
+                      f"3. 视频回放分析：找出该段技术问题，针对性纠正")
+
+        return desc, method
+
+    def analyze_performance_causes(
+        self, metrics: PerformanceMetrics
+    ) -> List[Tuple[str, str, float]]:
+        """分析全程性能下降的三类原因（鼓点延迟/划桨疲劳/船速掉档）"""
+        causes = []
+
+        causes.append((
+            "鼓点延迟",
+            "鼓手节奏不稳或划手响应慢，导致鼓桨配合脱节",
+            metrics.drum_latency_impact
+        ))
+        causes.append((
+            "划桨疲劳",
+            "划手体能下降，桨频和划水力度衰减",
+            metrics.fatigue_impact
+        ))
+        causes.append((
+            "船速掉档",
+            "配速策略不当或技术变形，船速明显低于预期",
+            metrics.speed_drop_impact
+        ))
+
+        causes.sort(key=lambda x: x[2], reverse=True)
+        return causes

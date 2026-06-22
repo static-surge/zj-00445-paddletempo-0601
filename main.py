@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from dragonboat_analyzer.data_cleaner import DataCleaner
 from dragonboat_analyzer.rhythm_analyzer import RhythmAnalyzer
 from dragonboat_analyzer.metrics_calculator import MetricsCalculator
-from dragonboat_analyzer.comparison import TeamComparator, TrainingAdvisor
+from dragonboat_analyzer.comparison import TeamComparator, TrainingAdvisor, MultiRoundComparator
 from dragonboat_analyzer.report_generator import ReportGenerator
 from dragonboat_analyzer.sample_data import SampleDataGenerator
 from dragonboat_analyzer.data_loader import DataLoader, DataLoaderError
@@ -77,8 +77,10 @@ def analyze_single_team(team_data):
     segments = rhythm_analyzer.analyze(cleaned)
     metrics = metrics_calc.calculate(cleaned, segments)
     suggestions = advisor.generate_suggestions(cleaned, segments, metrics)
+    cause_analysis = advisor.analyze_performance_causes(metrics)
+    training_priorities = advisor.generate_training_priorities(segments, metrics)
 
-    return cleaned, segments, metrics, suggestions
+    return cleaned, segments, metrics, suggestions, cause_analysis, training_priorities
 
 
 def load_team_data(args, verbose=False):
@@ -127,93 +129,148 @@ def run_analysis(args):
     teams, input_file, data_source = load_team_data(args, args.verbose)
 
     reporter = ReportGenerator()
+    comparator = TeamComparator()
+    multi_round_comparator = MultiRoundComparator()
 
     all_report_parts = []
 
     header = reporter.generate_report_header(
-        title="龙舟比赛节奏分析综合报告",
+        title="龙舟比赛节奏分析综合报告（含多轮对比+环境修正）",
         input_file=input_file,
         data_source=data_source,
     )
     all_report_parts.append(header)
 
-    preliminary_teams = [t for t in teams if t.race_type == RaceType.PRELIMINARY]
-    final_teams = [t for t in teams if t.race_type == RaceType.FINAL]
+    team_names = sorted(list(set(t.team_name for t in teams)))
+    round_types = sorted(list(set(t.race_type for t in teams)), key=lambda rt: rt.value)
 
-    comparator = TeamComparator()
+    round_name_map = {rt: rt.value for rt in round_types}
 
-    for race_name, race_teams in [("预赛", preliminary_teams), ("正赛", final_teams)]:
-        if not race_teams:
-            continue
+    # ====== 第一部分：各队伍各轮次详细分析 ======
+    all_team_results = {}
 
-        race_header = f"\n{'=' * 70}\n"
-        race_header += f"{' ' * 25}🏆 {race_name}分析结果 🏆\n"
-        race_header += "=" * 70
-        all_report_parts.append(race_header)
-        if args.verbose:
-            print(race_header)
+    for team_name in team_names:
+        team_races = [t for t in teams if t.team_name == team_name]
+        team_races_sorted = sorted(team_races, key=lambda t: list(round_name_map.keys()).index(t.race_type) if t.race_type in round_name_map else 999)
 
-        team_results = {}
-        all_metrics = []
+        team_results_for_rounds = {}
 
-        for team_data in race_teams:
-            team_header = f"\n{'─' * 50}"
-            team_header += f"\n📋 正在分析: {team_data.team_name} ({race_name})"
-            team_header += f"\n{'─' * 50}"
+        for team_data in team_races_sorted:
+            race_name = round_name_map.get(team_data.race_type, team_data.race_type.value)
+
+            race_header = f"\n{'=' * 70}\n"
+            race_header += f"{' ' * 18}🏆 {team_name} - {race_name} 🏆\n"
+            race_header += "=" * 70
+            all_report_parts.append(race_header)
             if args.verbose:
-                print(team_header)
+                print(race_header)
 
-            cleaned, segments, metrics, suggestions = analyze_single_team(team_data)
+            cleaned, segments, metrics, suggestions, cause_analysis, training_priorities = analyze_single_team(team_data)
             pattern = comparator._analyze_rhythm_pattern(segments, metrics)
 
-            team_results[team_data.team_name] = (cleaned, segments, metrics)
-            all_metrics.append(metrics)
+            team_results_for_rounds[team_data.race_type] = (cleaned, segments, metrics)
 
             team_report = reporter.generate_full_report(
                 cleaned, segments, metrics, suggestions, pattern
             )
             all_report_parts.append(team_report)
+
+            env_report = reporter.generate_env_correction_report(metrics)
+            all_report_parts.append(env_report)
+
+            causes_report = reporter.generate_performance_causes_report(metrics, cause_analysis)
+            all_report_parts.append(causes_report)
+
+            priority_report = reporter.generate_training_priority_report(training_priorities)
+            all_report_parts.append(priority_report)
+
             if args.verbose:
                 print(team_report)
+                print(env_report)
+                print(causes_report)
+                print(priority_report)
 
-        if len(race_teams) >= 2:
-            compare_header = f"\n{'=' * 70}\n"
-            compare_header += f"{' ' * 25}📊 {race_name}队伍对比 📊\n"
-            compare_header += "=" * 70
-            all_report_parts.append(compare_header)
-            if args.verbose:
-                print(compare_header)
+        all_team_results[team_name] = team_results_for_rounds
 
-            comparisons = comparator.compare_teams(all_metrics)
-            all_patterns = {}
-            for team_name, (cleaned, segments, metrics) in team_results.items():
-                all_patterns[team_name] = comparator._analyze_rhythm_pattern(segments, metrics)
+    # ====== 第二部分：同轮次不同队伍横向对比 ======
+    for race_type, race_name in round_name_map.items():
+        race_teams = [t for t in teams if t.race_type == race_type]
+        if len(race_teams) < 2:
+            continue
 
-            comparison_report = reporter.generate_comparison_report(
-                comparisons, all_patterns, race_teams[0].race_type
-            )
-            all_report_parts.append(comparison_report)
-            if args.verbose:
-                print(comparison_report)
+        compare_header = f"\n{'=' * 70}\n"
+        compare_header += f"{' ' * 20}📊 {race_name}队伍横向对比 📊\n"
+        compare_header += "=" * 70
+        all_report_parts.append(compare_header)
+        if args.verbose:
+            print(compare_header)
 
+        all_metrics = []
+        team_results_for_compare = {}
+        for team_data in race_teams:
+            cleaned, segments, metrics, _, _, _ = analyze_single_team(team_data)
+            team_results_for_compare[team_data.team_name] = (cleaned, segments, metrics)
+            all_metrics.append(metrics)
+
+        comparisons = comparator.compare_teams(all_metrics)
+        all_patterns = {}
+        for team_name, (cleaned, segments, metrics) in team_results_for_compare.items():
+            all_patterns[team_name] = comparator._analyze_rhythm_pattern(segments, metrics)
+
+        comparison_report = reporter.generate_comparison_report(
+            comparisons, all_patterns, race_teams[0].race_type
+        )
+        all_report_parts.append(comparison_report)
+        if args.verbose:
+            print(comparison_report)
+
+    # ====== 第三部分：同队伍多轮比赛纵向对比 ======
+    multi_round_header = f"\n{'=' * 70}\n"
+    multi_round_header += f"{' ' * 15}🔄 多轮比赛纵向对比分析 🔄\n"
+    multi_round_header += "=" * 70
+    all_report_parts.append(multi_round_header)
+    if args.verbose:
+        print(multi_round_header)
+
+    for team_name in team_names:
+        team_rounds = all_team_results.get(team_name, {})
+        if len(team_rounds) < 2:
+            continue
+
+        multi_comp = multi_round_comparator.compare_team_rounds(team_name, team_rounds)
+        multi_report = reporter.generate_multi_round_comparison_report(multi_comp)
+        all_report_parts.append(multi_report)
+        if args.verbose:
+            print(multi_report)
+
+    # ====== 第四部分：训练建议汇总 ======
     summary_header = f"\n{'=' * 70}\n"
-    summary_header += f"{' ' * 20}✅ 分析完成！训练建议汇总 ✅\n"
+    summary_header += f"{' ' * 18}✅ 综合分析与训练建议汇总 ✅\n"
     summary_header += "=" * 70
     all_report_parts.append(summary_header)
 
-    for race_name, race_teams in [("预赛", preliminary_teams), ("正赛", final_teams)]:
-        if not race_teams:
-            continue
-        race_summary = f"\n📍 {race_name}:"
-        all_report_parts.append(race_summary)
-        for team_data in race_teams:
-            cleaned, segments, metrics, suggestions = analyze_single_team(team_data)
+    for team_name in team_names:
+        team_summary = f"\n🏅 {team_name}:"
+        all_report_parts.append(team_summary)
+
+        team_rounds = all_team_results.get(team_name, {})
+        if len(team_rounds) >= 2:
+            multi_comp = multi_round_comparator.compare_team_rounds(team_name, team_rounds)
+            priority_line = f"\n  🎯 下一次训练重点: 【{multi_comp.priority_training_segment}】"
+            all_report_parts.append(priority_line)
+            reason_line = f"     {multi_comp.priority_training_reason}"
+            all_report_parts.append(reason_line)
+
+        for rt, (cleaned, segments, metrics) in team_rounds.items():
+            _, _, _, suggestions, _, training_priorities = analyze_single_team(
+                next(t for t in teams if t.team_name == team_name and t.race_type == rt)
+            )
             high_priority = [s for s in suggestions if s.priority in ["紧急", "高"]]
             if high_priority:
-                team_summary = f"\n  🔔 {team_data.team_name} 重点改进项:"
-                all_report_parts.append(team_summary)
+                round_summary = f"\n  � [{round_name_map.get(rt, rt.value)}] 重点改进:"
+                all_report_parts.append(round_summary)
                 for s in high_priority[:3]:
-                    advice = f"     • [{s.priority}] {s.aspect}: {s.description[:60]}..."
+                    advice = f"     • [{s.priority}] {s.aspect}: {s.description[:50]}..."
                     all_report_parts.append(advice)
 
     full_report = "\n".join(all_report_parts)

@@ -1,13 +1,14 @@
-"""报告生成器 - 格式化输出分析结果"""
+"""报告生成器 - 格式化输出分析结果，含环境修正、多轮对比、优先训练建议"""
 
 import os
-from typing import List, Dict
+from typing import List, Dict, Tuple
 from datetime import datetime
 from .models import (
     CleanedTeamData, RhythmSegment, PerformanceMetrics,
-    TrainingSuggestion, TeamComparison, RaceType
+    TrainingSuggestion, TeamComparison, RaceType,
+    MultiRoundComparison, TrainingPriority, PerformanceDropCause
 )
-from .config import RACE_SEGMENTS
+from .config import RACE_SEGMENTS, MULTI_ROUND_ORDER
 
 
 class ReportGenerator:
@@ -393,3 +394,230 @@ class ReportGenerator:
             return "⭐ 疲劳明显"
         else:
             return "急需改善"
+
+    def generate_env_correction_report(self, metrics: PerformanceMetrics) -> str:
+        """生成环境修正因子报告"""
+        section = "【环境修正分析】\n"
+        section += f"{'-'*50}\n"
+
+        if not metrics.env_factors:
+            section += "  无环境数据，未进行修正\n"
+            return section
+
+        env = metrics.env_factors
+
+        section += f"  💧 水流状况: {env.water_flow_description}\n"
+        section += f"     水流修正系数: {env.water_flow_factor:.3f}\n"
+        section += f"  🌬️  风况: {env.wind_description}\n"
+        section += f"     风向风速修正系数: {env.wind_factor:.3f}\n"
+        section += f"  📊 综合修正系数: {env.combined_factor:.3f}\n"
+
+        if metrics.avg_speed > 0 and metrics.corrected_avg_speed > 0:
+            diff = metrics.corrected_avg_speed - metrics.avg_speed
+            section += f"\n  🚣 原始平均船速: {metrics.avg_speed:.2f} m/s\n"
+            section += f"  ✅ 修正后平均船速: {metrics.corrected_avg_speed:.2f} m/s"
+            if abs(diff) > 0.01:
+                section += f" ({'+' if diff > 0 else ''}{diff:.2f} m/s，{'环境有利' if diff < 0 else '环境不利'})"
+            else:
+                section += " (环境影响中性)"
+            section += "\n"
+
+        if env.combined_factor > 1.05:
+            section += "\n  ⚠️  注：环境条件偏不利，修正后成绩更能反映真实水平\n"
+        elif env.combined_factor < 0.95:
+            section += "\n  ⚠️  注：环境条件偏有利，修正后成绩更具参考价值\n"
+
+        return section
+
+    def generate_performance_causes_report(
+        self,
+        metrics: PerformanceMetrics,
+        cause_analysis: List[Tuple[str, str, float]]
+    ) -> str:
+        """生成性能下降原因分类报告"""
+        section = "【性能下降原因分析】\n"
+        section += f"{'-'*50}\n"
+
+        if not cause_analysis:
+            section += "  未检测到明显性能下降\n"
+            return section
+
+        section += f"  {'原因类型':<12} {'影响度':<10} {'说明'}\n"
+        section += f"  {'-'*60}\n"
+
+        cause_icons = {
+            "鼓点延迟": "🥁",
+            "划桨疲劳": "💪",
+            "船速掉档": "🚤",
+        }
+
+        for name, desc, impact in cause_analysis:
+            icon = cause_icons.get(name, "📌")
+            impact_rating = "严重" if impact > 0.5 else "中等" if impact > 0.3 else "轻微"
+            section += f"  {icon} {name:<10} {impact:>6.1%} ({impact_rating})  {desc}\n"
+
+        if metrics.performance_issues:
+            section += f"\n  各分段具体问题:\n"
+            for issue in metrics.performance_issues:
+                severity_str = "🔴 严重" if issue.severity > 0.6 else "🟠 中等" if issue.severity > 0.3 else "🟡 轻微"
+                section += f"    {severity_str} [{issue.segment_name}] 主要原因: {issue.primary_cause.value}\n"
+                section += f"       {issue.description}\n"
+                if issue.contributing_factors:
+                    section += f"       影响因素: {'、'.join(issue.contributing_factors)}\n"
+
+        return section
+
+    def generate_training_priority_report(
+        self, priorities: List[TrainingPriority]
+    ) -> str:
+        """生成优先训练段建议报告"""
+        section = "【下次训练优先建议】\n"
+        section += f"{'-'*50}\n"
+
+        if not priorities:
+            section += "  ✨ 整体表现优秀，各分段均达到良好水平\n"
+            section += "  建议：保持系统训练，巩固现有竞技状态\n"
+            return section
+
+        top = priorities[0]
+
+        section += f"  🎯 最优先训练分段: 【{top.segment_name}】\n"
+        section += f"     综合问题得分: {top.priority_score:.2f} (越高问题越突出)\n"
+        section += f"     主要问题类型: {top.primary_issue.value}\n"
+        section += f"     问题详情: {top.issue_description}\n"
+        section += f"\n  📋 训练方案:\n"
+        for line in top.training_method.split('\n'):
+            section += f"     {line}\n"
+
+        if len(priorities) > 1:
+            section += f"\n  📝 其他需关注分段（按优先级）:\n"
+            for i, p in enumerate(priorities[1:], 2):
+                section += f"     {i}. {p.segment_name}: {p.primary_issue.value}（得分{p.priority_score:.2f}）\n"
+
+        section += f"\n  💡 训练建议:\n"
+        section += f"     • 本次训练先集中精力解决【{top.segment_name}】问题\n"
+        section += f"     • 训练时间分配: 60%给最优先分段，40%给其他问题分段\n"
+        section += f"     • 下次比赛前重点检查{top.segment_name}改进效果\n"
+
+        return section
+
+    def generate_multi_round_comparison_report(
+        self, comparison: MultiRoundComparison
+    ) -> str:
+        """生成多轮比赛对比报告"""
+        section = f"{'='*70}\n"
+        section += f"{' '*18}🔄 {comparison.team_name} - 多轮比赛对比分析 🔄\n"
+        section += f"{'='*70}\n"
+
+        ordered_rounds = self._get_ordered_rounds(list(comparison.rounds.keys()))
+
+        section += "\n【各轮综合表现排名】\n"
+        section += f"{'-'*50}\n"
+        sorted_rounds = self._sort_rounds_by_performance(comparison.rounds)
+        for rank, rt in enumerate(sorted_rounds, 1):
+            m = comparison.rounds[rt]
+            medal = "🥇" if rank == 1 else "🥈" if rank == 2 else "🥉" if rank == 3 else "  "
+            score = self._calc_round_score(m)
+            minutes = int(m.total_time // 60)
+            seconds = m.total_time % 60
+            section += f"  {medal} 第{rank}名: {rt.value:<8} 综合得分{score:.2f}  用时{minutes}分{seconds:.1f}秒  修正船速{m.corrected_avg_speed:.2f}m/s\n"
+
+        section += f"\n  🏆 表现最佳轮次: {comparison.best_round.value}\n"
+        section += f"  ⚠️  需提升轮次: {comparison.worst_round.value}\n"
+
+        section += "\n【趋势分析】\n"
+        section += f"{'-'*50}\n"
+        section += f"  🚤 船速趋势: {comparison.speed_trend}\n"
+        section += f"  🎵 节奏趋势: {comparison.rhythm_trend}\n"
+        section += f"  💪 疲劳趋势: {comparison.fatigue_trend}\n"
+
+        section += "\n【关键指标横向对比】\n"
+        section += f"{'-'*70}\n"
+        header = f"  {'指标':<15}"
+        for rt in ordered_rounds:
+            header += f" {rt.value:<12}"
+        section += header + "\n"
+        section += f"  {'-'*70}\n"
+
+        metric_rows = [
+            ("总用时", lambda m: f"{int(m.total_time//60)}分{m.total_time%60:.1f}秒"),
+            ("修正船速", lambda m: f"{m.corrected_avg_speed:.2f} m/s"),
+            ("平均桨频", lambda m: f"{m.avg_stroke_rate:.1f} 桨/分"),
+            ("节奏一致性", lambda m: f"{m.rhythm_consistency_score:.0%}"),
+            ("全队同步度", lambda m: f"{m.team_sync_score:.0%}"),
+            ("冲刺效率", lambda m: f"{m.sprint_efficiency:.0%}"),
+            ("疲劳趋势", lambda m: f"{m.fatigue_trend:+.2f}"),
+            ("鼓点延迟影响", lambda m: f"{m.drum_latency_impact:.0%}"),
+            ("划桨疲劳影响", lambda m: f"{m.fatigue_impact:.0%}"),
+            ("船速掉档影响", lambda m: f"{m.speed_drop_impact:.0%}"),
+        ]
+
+        for metric_name, formatter in metric_rows:
+            row = f"  {metric_name:<15}"
+            for rt in ordered_rounds:
+                if rt in comparison.rounds:
+                    row += f" {formatter(comparison.rounds[rt]):<12}"
+                else:
+                    row += f" {'-':<12}"
+            section += row + "\n"
+
+        section += "\n【分段船速对比 (修正后 m/s)】\n"
+        section += f"{'-'*70}\n"
+        seg_header = f"  {'分段':<12}"
+        for rt in ordered_rounds:
+            seg_header += f" {rt.value:<12}"
+        section += seg_header + "\n"
+        section += f"  {'-'*70}\n"
+
+        for seg_id, (_, _, seg_name) in enumerate(RACE_SEGMENTS):
+            row = f"  {seg_name:<12}"
+            for rt in ordered_rounds:
+                if rt in comparison.rounds_segments:
+                    segments = comparison.rounds_segments[rt]
+                    seg_data = next((s for s in segments if s.segment_id == seg_id), None)
+                    if seg_data and seg_data.corrected_speed > 0:
+                        row += f" {seg_data.corrected_speed:>9.2f}   "
+                    else:
+                        row += f" {'-':<12}"
+                else:
+                    row += f" {'-':<12}"
+            section += row + "\n"
+
+        section += "\n【改进方向】\n"
+        section += f"{'-'*50}\n"
+        for i, area in enumerate(comparison.improvement_areas, 1):
+            section += f"  {i}. {area}\n"
+
+        section += f"\n【下一次训练重点】\n"
+        section += f"{'-'*50}\n"
+        section += f"  🎯 优先训练分段: 【{comparison.priority_training_segment}】\n"
+        section += f"  💡 原因: {comparison.priority_training_reason}\n"
+
+        return section
+
+    def _get_ordered_rounds(self, rounds: List[RaceType]) -> List[RaceType]:
+        """按时间顺序排列轮次"""
+        ordered = []
+        for rt in MULTI_ROUND_ORDER:
+            if rt in rounds:
+                ordered.append(rt)
+        for rt in rounds:
+            if rt not in ordered:
+                ordered.append(rt)
+        return ordered
+
+    def _calc_round_score(self, m: PerformanceMetrics) -> float:
+        """计算单轮综合得分"""
+        speed_score = m.corrected_avg_speed if m.corrected_avg_speed > 0 else m.avg_speed
+        return (
+            speed_score * 0.35 +
+            m.rhythm_consistency_score * 0.25 +
+            m.sprint_efficiency * 0.25 +
+            m.team_sync_score * 0.15
+        )
+
+    def _sort_rounds_by_performance(
+        self, rounds: Dict[RaceType, PerformanceMetrics]
+    ) -> List[RaceType]:
+        """按表现排序轮次"""
+        return sorted(rounds.keys(), key=lambda rt: self._calc_round_score(rounds[rt]), reverse=True)

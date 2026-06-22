@@ -1,4 +1,5 @@
 """分析配置参数"""
+from .models import RaceType
 
 # 分段配置 (米)
 RACE_SEGMENTS = [
@@ -30,6 +31,7 @@ CHAOS_SPEED_DROP = 0.2
 # 鼓点响应延迟阈值 (秒)
 RESPONSE_LATENCY_NORMAL = 0.05
 RESPONSE_LATENCY_WARNING = 0.1
+RESPONSE_LATENCY_CRITICAL = 0.15
 
 # 冲刺段效率
 SPRINT_SEGMENT_INDEX = 5
@@ -63,3 +65,54 @@ RECORDER_CALIBRATION = {
     "赵记录": {"drum_offset": 0.0, "paddle_offset": -0.02, "speed_factor": 1.02},
     "周记录": {"drum_offset": 0.005, "paddle_offset": 0.0, "speed_factor": 1.0},
 }
+
+# ========== 环境修正因子配置 ==========
+# 水流速度修正因子 (m/s)
+WATER_FLOW_NEUTRAL_MIN = 0.1
+WATER_FLOW_NEUTRAL_MAX = 0.3
+WATER_FLOW_FAVORABLE = 0.4
+WATER_FLOW_ADVERSE = 0.05
+
+# 水流修正权重
+WATER_FLOW_WEIGHT = 0.35
+
+# 风向角度与航向关系修正
+# 风向描述映射到相对于航向的角度影响
+WIND_DIRECTION_FACTORS = {
+    "顺风": 0.92,
+    "东南风": 0.95,
+    "南风": 0.98,
+    "西南风": 1.02,
+    "无风": 1.0,
+    "东北风": 0.97,
+    "北风": 1.0,
+    "西北风": 1.05,
+    "逆风": 1.10,
+    "东风": 1.0,
+    "西风": 1.03,
+}
+
+# 风速阈值 (m/s)
+WIND_SPEED_CALM = 0.5
+WIND_SPEED_LIGHT = 2.0
+WIND_SPEED_MODERATE = 4.0
+WIND_SPEED_STRONG = 6.0
+
+# 风速修正权重
+WIND_WEIGHT = 0.25
+
+# ========== 性能下降原因检测阈值 ==========
+# 鼓点延迟原因判定阈值
+DRUM_LATENCY_CAUSE_THRESHOLD = 0.08
+DRUM_INTERVAL_VOLATILITY_THRESHOLD = 0.08
+
+# 划桨疲劳原因判定阈值
+FATIGUE_CAUSE_THRESHOLD = 0.5
+STROKE_RATE_DROP_CAUSE = 8
+
+# 船速掉档原因判定阈值
+SPEED_DROP_CAUSE_THRESHOLD = 0.12
+SPEED_DROP_SEVERE = 0.20
+
+# 多轮比赛顺序
+MULTI_ROUND_ORDER = [RaceType.MORNING, RaceType.AFTERNOON, RaceType.PRELIMINARY, RaceType.FINAL]

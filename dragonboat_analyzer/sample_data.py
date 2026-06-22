@@ -17,16 +17,19 @@ class SampleDataGenerator:
         self.base_time = datetime(2024, 6, 10, 9, 0, 0)
 
     def generate_all_samples(self) -> list:
-        """生成所有样例数据"""
+        """生成所有样例数据 - 上午赛、下午赛、决赛三轮"""
         samples = []
 
-        samples.append(self._generate_east_village(race_type=RaceType.PRELIMINARY))
+        samples.append(self._generate_east_village(race_type=RaceType.MORNING))
+        samples.append(self._generate_east_village(race_type=RaceType.AFTERNOON))
         samples.append(self._generate_east_village(race_type=RaceType.FINAL))
 
-        samples.append(self._generate_south_village(race_type=RaceType.PRELIMINARY))
+        samples.append(self._generate_south_village(race_type=RaceType.MORNING))
+        samples.append(self._generate_south_village(race_type=RaceType.AFTERNOON))
         samples.append(self._generate_south_village(race_type=RaceType.FINAL))
 
-        samples.append(self._generate_west_village(race_type=RaceType.PRELIMINARY))
+        samples.append(self._generate_west_village(race_type=RaceType.MORNING))
+        samples.append(self._generate_west_village(race_type=RaceType.AFTERNOON))
         samples.append(self._generate_west_village(race_type=RaceType.FINAL))
 
         return samples
@@ -34,33 +37,62 @@ class SampleDataGenerator:
     def _generate_east_village(self, race_type: RaceType) -> TeamData:
         """生成东村队数据 - 节奏稳健控制型，数据质量较好但有小问题"""
         team_name = "东村队"
-        base_time = self.base_time + timedelta(minutes=0 if race_type == RaceType.PRELIMINARY else 120)
+        time_offsets = {RaceType.MORNING: 0, RaceType.AFTERNOON: 180, RaceType.FINAL: 360,
+                        RaceType.PRELIMINARY: 0}
+        base_time = self.base_time + timedelta(minutes=time_offsets.get(race_type, 0))
 
-        if race_type == RaceType.PRELIMINARY:
+        if race_type == RaceType.MORNING:
             segment_times = self._create_segment_times(
                 base_time,
-                base_times=[22.5, 43.2, 65.8, 68.5, 35.2, 32.8],
+                base_times=[23.5, 44.8, 67.5, 70.2, 36.8, 34.2],
                 recorder="王记录"
             )
             drum_records = self._create_drum_records(
-                base_time, total_duration=268,
-                base_interval=0.78, variability=0.02,
+                base_time, total_duration=277,
+                base_interval=0.80, variability=0.025,
                 recorder="李记录",
-                shuffle_indices=[5, 12]
+                shuffle_indices=[8, 15]
             )
             paddle_records = self._create_paddle_records(
-                base_time, total_duration=268,
-                base_rate=78, fatigue_drop=4, chaos_points=[],
+                base_time, total_duration=277,
+                base_rate=76, fatigue_drop=6, chaos_points=[],
                 recorder="张记录"
             )
             speed_records = self._create_speed_records(
                 base_time,
-                base_speeds=[4.0, 5.2, 5.5, 5.4, 5.6, 6.0],
+                base_speeds=[3.9, 5.0, 5.3, 5.1, 5.3, 5.7],
                 recorder="陈记录",
-                missing_indices=[3]
+                missing_indices=[4]
             )
             weather_records = self._create_weather_records(
-                base_time, recorder="赵记录"
+                base_time, recorder="赵记录",
+                water_level=0.45, water_flow=0.08, wind_speed=1.8, wind_direction="东南风"
+            )
+        elif race_type == RaceType.AFTERNOON:
+            segment_times = self._create_segment_times(
+                base_time,
+                base_times=[22.8, 43.5, 66.2, 69.0, 36.0, 33.5],
+                recorder="王记录"
+            )
+            drum_records = self._create_drum_records(
+                base_time, total_duration=271,
+                base_interval=0.79, variability=0.02,
+                recorder="李记录",
+                shuffle_indices=[20]
+            )
+            paddle_records = self._create_paddle_records(
+                base_time, total_duration=271,
+                base_rate=77, fatigue_drop=5, chaos_points=[],
+                recorder="张记录"
+            )
+            speed_records = self._create_speed_records(
+                base_time,
+                base_speeds=[4.0, 5.1, 5.4, 5.2, 5.4, 5.8],
+                recorder="陈记录"
+            )
+            weather_records = self._create_weather_records(
+                base_time, recorder="刘记录",
+                water_level=0.55, water_flow=0.38, wind_speed=0.8, wind_direction="南风"
             )
         else:
             segment_times = self._create_segment_times(
@@ -86,7 +118,7 @@ class SampleDataGenerator:
             )
             weather_records = self._create_weather_records(
                 base_time, recorder="刘记录",
-                water_level=0.6, wind_speed=1.5
+                water_level=0.6, water_flow=0.22, wind_speed=1.5, wind_direction="无风"
             )
 
         return TeamData(
@@ -102,37 +134,71 @@ class SampleDataGenerator:
     def _generate_south_village(self, race_type: RaceType) -> TeamData:
         """生成南村队数据 - 起步冲刺激进型，前快后慢，数据缺测较多"""
         team_name = "南村队"
-        base_time = self.base_time + timedelta(minutes=20 if race_type == RaceType.PRELIMINARY else 140)
+        time_offsets = {RaceType.MORNING: 20, RaceType.AFTERNOON: 200, RaceType.FINAL: 380,
+                        RaceType.PRELIMINARY: 20}
+        base_time = self.base_time + timedelta(minutes=time_offsets.get(race_type, 20))
 
-        if race_type == RaceType.PRELIMINARY:
+        if race_type == RaceType.MORNING:
             segment_times = self._create_segment_times(
                 base_time,
-                base_times=[19.5, 38.8, 68.5, 75.2, 40.5, 38.0],
+                base_times=[20.5, 40.2, 70.5, 78.5, 42.5, 39.5],
                 recorder="李记录",
-                missing_segments=[4]
+                missing_segments=[5]
             )
             drum_records = self._create_drum_records(
-                base_time, total_duration=280,
-                base_interval=0.68, variability=0.04,
+                base_time, total_duration=291,
+                base_interval=0.69, variability=0.045,
                 recorder="王记录",
                 start_fast=True, slowdown_later=True,
-                shuffle_indices=[8, 15, 22]
+                shuffle_indices=[8, 15, 22, 30]
             )
             paddle_records = self._create_paddle_records(
-                base_time, total_duration=280,
-                base_rate=88, fatigue_drop=15,
-                chaos_points=[(200, 10), (500, -12)],
+                base_time, total_duration=291,
+                base_rate=86, fatigue_drop=18,
+                chaos_points=[(180, 12), (480, -15)],
                 recorder="赵记录",
-                missing_indices=[5, 18]
+                missing_indices=[5, 18, 30]
             )
             speed_records = self._create_speed_records(
                 base_time,
-                base_speeds=[4.8, 5.8, 5.2, 4.8, 4.5, 4.7],
+                base_speeds=[4.6, 5.6, 5.0, 4.5, 4.2, 4.3],
                 recorder="周记录",
                 missing_indices=[2, 5]
             )
             weather_records = self._create_weather_records(
-                base_time, recorder="未知记录员"
+                base_time, recorder="未知记录员",
+                water_level=0.4, water_flow=0.05, wind_speed=2.5, wind_direction="西南风"
+            )
+        elif race_type == RaceType.AFTERNOON:
+            segment_times = self._create_segment_times(
+                base_time,
+                base_times=[19.8, 39.0, 67.5, 74.5, 40.8, 37.8],
+                recorder="李记录",
+                duplicate_segments=[3]
+            )
+            drum_records = self._create_drum_records(
+                base_time, total_duration=279,
+                base_interval=0.685, variability=0.04,
+                recorder="王记录",
+                start_fast=True, slowdown_later=True,
+                shuffle_indices=[10, 25]
+            )
+            paddle_records = self._create_paddle_records(
+                base_time, total_duration=279,
+                base_rate=89, fatigue_drop=14,
+                chaos_points=[(220, 9), (520, -11)],
+                recorder="赵记录",
+                missing_indices=[12]
+            )
+            speed_records = self._create_speed_records(
+                base_time,
+                base_speeds=[4.9, 5.9, 5.3, 4.8, 4.5, 4.6],
+                recorder="周记录",
+                missing_indices=[4]
+            )
+            weather_records = self._create_weather_records(
+                base_time, recorder="刘记录",
+                water_level=0.52, water_flow=0.42, wind_speed=1.2, wind_direction="东南风"
             )
         else:
             segment_times = self._create_segment_times(
@@ -161,7 +227,7 @@ class SampleDataGenerator:
             )
             weather_records = self._create_weather_records(
                 base_time, recorder="刘记录",
-                water_level=0.55, wind_speed=2.0
+                water_level=0.55, water_flow=0.20, wind_speed=2.0, wind_direction="东北风"
             )
 
         return TeamData(
@@ -177,39 +243,73 @@ class SampleDataGenerator:
     def _generate_west_village(self, race_type: RaceType) -> TeamData:
         """生成西村队数据 - 后程发力型，前慢后快，冲刺强劲，有异常值"""
         team_name = "西村队"
-        base_time = self.base_time + timedelta(minutes=40 if race_type == RaceType.PRELIMINARY else 160)
+        time_offsets = {RaceType.MORNING: 40, RaceType.AFTERNOON: 220, RaceType.FINAL: 400,
+                        RaceType.PRELIMINARY: 40}
+        base_time = self.base_time + timedelta(minutes=time_offsets.get(race_type, 40))
 
-        if race_type == RaceType.PRELIMINARY:
+        if race_type == RaceType.MORNING:
             segment_times = self._create_segment_times(
                 base_time,
-                base_times=[24.0, 45.5, 66.2, 65.8, 32.5, 28.5],
+                base_times=[25.2, 47.0, 68.0, 67.5, 33.5, 29.8],
                 recorder="张记录",
-                outlier_segment=3, outlier_value=180.0
+                outlier_segment=2, outlier_value=95.0
+            )
+            drum_records = self._create_drum_records(
+                base_time, total_duration=271,
+                base_interval=0.82, variability=0.03,
+                recorder="陈记录",
+                speedup_later=True,
+                shuffle_indices=[10, 18]
+            )
+            paddle_records = self._create_paddle_records(
+                base_time, total_duration=271,
+                base_rate=73, fatigue_drop=3,
+                chaos_points=[],
+                speedup_later=True, speedup_amount=12,
+                recorder="刘记录",
+                outlier_indices=[7, 22]
+            )
+            speed_records = self._create_speed_records(
+                base_time,
+                base_speeds=[3.7, 4.8, 5.1, 5.3, 5.8, 6.5],
+                recorder="王记录",
+                outlier_value=14.5,
+                missing_indices=[1]
+            )
+            weather_records = self._create_weather_records(
+                base_time, recorder="赵记录",
+                water_level=0.48, water_flow=0.15, wind_speed=3.0, wind_direction="西北风"
+            )
+        elif race_type == RaceType.AFTERNOON:
+            segment_times = self._create_segment_times(
+                base_time,
+                base_times=[24.0, 45.2, 66.0, 65.0, 32.8, 28.8],
+                recorder="张记录",
+                duplicate_segments=[1]
             )
             drum_records = self._create_drum_records(
                 base_time, total_duration=262,
                 base_interval=0.80, variability=0.025,
                 recorder="陈记录",
                 speedup_later=True,
-                shuffle_indices=[10]
+                shuffle_indices=[25]
             )
             paddle_records = self._create_paddle_records(
                 base_time, total_duration=262,
-                base_rate=75, fatigue_drop=2,
+                base_rate=75, fatigue_drop=1,
                 chaos_points=[],
-                speedup_later=True, speedup_amount=15,
+                speedup_later=True, speedup_amount=16,
                 recorder="刘记录",
-                outlier_indices=[7]
+                outlier_indices=[15]
             )
             speed_records = self._create_speed_records(
                 base_time,
-                base_speeds=[3.8, 5.0, 5.3, 5.5, 6.0, 6.8],
-                recorder="王记录",
-                outlier_value=15.0
+                base_speeds=[3.9, 5.1, 5.4, 5.6, 6.1, 6.9],
+                recorder="王记录"
             )
             weather_records = self._create_weather_records(
                 base_time, recorder="赵记录",
-                wind_speed=0.5
+                water_level=0.62, water_flow=0.45, wind_speed=0.6, wind_direction="无风"
             )
         else:
             segment_times = self._create_segment_times(
@@ -238,7 +338,7 @@ class SampleDataGenerator:
             )
             weather_records = self._create_weather_records(
                 base_time, recorder="赵记录",
-                water_level=0.65, wind_speed=1.0
+                water_level=0.65, water_flow=0.25, wind_speed=1.0, wind_direction="北风"
             )
 
         return TeamData(
@@ -465,16 +565,23 @@ class SampleDataGenerator:
         start_time: datetime,
         recorder: str,
         water_level: float = 0.5,
-        wind_speed: float = 1.0
+        water_flow: float = None,
+        wind_speed: float = 1.0,
+        wind_direction: str = None
     ) -> list:
         """生成气象水文记录"""
+        if water_flow is None:
+            water_flow = 0.2
+        if wind_direction is None:
+            wind_direction = "东南风" if wind_speed > 0.5 else "无风"
+
         return [
             WeatherRecord(
                 timestamp=start_time - timedelta(minutes=5),
                 water_level=water_level,
-                water_flow=0.2 + random.uniform(-0.05, 0.05),
-                wind_speed=wind_speed,
-                wind_direction="东南风" if wind_speed > 0.5 else "无风",
+                water_flow=water_flow + random.uniform(-0.03, 0.03),
+                wind_speed=wind_speed + random.uniform(-0.2, 0.2),
+                wind_direction=wind_direction,
                 air_temp=26.0 + random.uniform(-1, 1),
                 water_temp=23.0 + random.uniform(-0.5, 0.5),
                 recorder=recorder,
@@ -483,9 +590,9 @@ class SampleDataGenerator:
             WeatherRecord(
                 timestamp=start_time + timedelta(minutes=5),
                 water_level=water_level + 0.02,
-                water_flow=0.22 + random.uniform(-0.05, 0.05),
-                wind_speed=wind_speed + 0.3,
-                wind_direction="东南风" if wind_speed > 0.5 else "无风",
+                water_flow=water_flow + 0.02 + random.uniform(-0.03, 0.03),
+                wind_speed=wind_speed + 0.3 + random.uniform(-0.2, 0.2),
+                wind_direction=wind_direction,
                 air_temp=26.5 + random.uniform(-1, 1),
                 water_temp=23.2 + random.uniform(-0.5, 0.5),
                 recorder=recorder,

@@ -7,8 +7,18 @@ from enum import Enum
 
 
 class RaceType(str, Enum):
+    MORNING = "上午赛"
+    AFTERNOON = "下午赛"
     PRELIMINARY = "预赛"
-    FINAL = "正赛"
+    FINAL = "决赛"
+
+
+class PerformanceDropCause(str, Enum):
+    DRUM_LATENCY = "鼓点延迟"
+    PADDLE_FATIGUE = "划桨疲劳"
+    SPEED_DROP = "船速掉档"
+    WEATHER_FACTOR = "环境因素"
+    UNKNOWN = "未知原因"
 
 
 class RecorderType(str, Enum):
@@ -122,6 +132,31 @@ class RhythmSegment:
     fatigue_level: float
     has_chaos: bool
     chaos_points: List[Tuple[float, str]] = field(default_factory=list)
+    env_correction_factor: float = 1.0
+    corrected_speed: float = 0.0
+    performance_drop_causes: List[PerformanceDropCause] = field(default_factory=list)
+    drum_latency_score: float = 0.0
+    fatigue_score: float = 0.0
+    speed_drop_score: float = 0.0
+
+
+@dataclass
+class EnvCorrectionFactors:
+    water_flow_factor: float = 1.0
+    wind_factor: float = 1.0
+    combined_factor: float = 1.0
+    water_flow_description: str = ""
+    wind_description: str = ""
+
+
+@dataclass
+class SegmentPerformanceIssue:
+    segment_id: int
+    segment_name: str
+    primary_cause: PerformanceDropCause
+    severity: float
+    description: str
+    contributing_factors: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -139,6 +174,37 @@ class PerformanceMetrics:
     rhythm_consistency_score: float
     team_sync_score: float
     fatigue_trend: float
+    corrected_avg_speed: float = 0.0
+    env_factors: Optional[EnvCorrectionFactors] = None
+    performance_issues: List[SegmentPerformanceIssue] = field(default_factory=list)
+    drum_latency_impact: float = 0.0
+    fatigue_impact: float = 0.0
+    speed_drop_impact: float = 0.0
+
+
+@dataclass
+class MultiRoundComparison:
+    team_name: str
+    rounds: Dict[RaceType, PerformanceMetrics]
+    rounds_segments: Dict[RaceType, List[RhythmSegment]]
+    best_round: RaceType
+    worst_round: RaceType
+    speed_trend: str
+    rhythm_trend: str
+    fatigue_trend: str
+    improvement_areas: List[str]
+    priority_training_segment: str
+    priority_training_reason: str
+
+
+@dataclass
+class TrainingPriority:
+    segment_name: str
+    segment_id: int
+    priority_score: float
+    primary_issue: PerformanceDropCause
+    issue_description: str
+    training_method: str
 
 
 @dataclass

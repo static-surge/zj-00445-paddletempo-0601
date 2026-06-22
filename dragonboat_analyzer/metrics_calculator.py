@@ -1,8 +1,11 @@
-"""统计计算模块 - 计算平均桨频、节奏波动、冲刺效率、鼓点响应延迟"""
+"""统计计算模块 - 计算平均桨频、节奏波动、冲刺效率、鼓点响应延迟，含环境修正"""
 
 import statistics
 from typing import List, Tuple
-from .models import CleanedTeamData, PerformanceMetrics, RhythmSegment
+from .models import (
+    CleanedTeamData, PerformanceMetrics, RhythmSegment,
+    EnvCorrectionFactors, SegmentPerformanceIssue, PerformanceDropCause
+)
 from .config import (
     RACE_SEGMENTS,
     SPRINT_SEGMENT_INDEX,
@@ -22,6 +25,8 @@ class MetricsCalculator:
         rhythm_segments: List[RhythmSegment]
     ) -> PerformanceMetrics:
         """计算所有性能指标"""
+        from .rhythm_analyzer import RhythmAnalyzer
+
         total_time = self._calculate_total_time(cleaned_data)
         avg_speed = self._calculate_avg_speed(cleaned_data, total_time)
         avg_stroke_rate = self._calculate_avg_stroke_rate(rhythm_segments)
@@ -32,6 +37,15 @@ class MetricsCalculator:
         rhythm_consistency = self._calculate_rhythm_consistency(rhythm_segments)
         team_sync_score = self._calculate_team_sync_score(rhythm_segments)
         fatigue_trend = self._calculate_fatigue_trend(rhythm_segments)
+
+        analyzer = RhythmAnalyzer()
+        env_factors = analyzer.get_env_factors(cleaned_data)
+
+        corrected_avg_speed = self._calculate_corrected_avg_speed(rhythm_segments, env_factors)
+        performance_issues = self._identify_performance_issues(rhythm_segments)
+        drum_latency_impact = self._calculate_impact_score(rhythm_segments, "drum")
+        fatigue_impact = self._calculate_impact_score(rhythm_segments, "fatigue")
+        speed_drop_impact = self._calculate_impact_score(rhythm_segments, "speed")
 
         return PerformanceMetrics(
             team_name=cleaned_data.team_name,
@@ -46,7 +60,13 @@ class MetricsCalculator:
             sprint_efficiency=sprint_efficiency,
             rhythm_consistency_score=rhythm_consistency,
             team_sync_score=team_sync_score,
-            fatigue_trend=fatigue_trend
+            fatigue_trend=fatigue_trend,
+            corrected_avg_speed=corrected_avg_speed,
+            env_factors=env_factors,
+            performance_issues=performance_issues,
+            drum_latency_impact=drum_latency_impact,
+            fatigue_impact=fatigue_impact,
+            speed_drop_impact=speed_drop_impact
         )
 
     def _calculate_total_time(self, cleaned_data: CleanedTeamData) -> float:
@@ -153,10 +173,11 @@ class MetricsCalculator:
         sprint = rhythm_segments[SPRINT_SEGMENT_INDEX]
         mid_segments = [s for s in rhythm_segments if 1 <= s.segment_id <= 3]
 
-        if not mid_segments or sprint.avg_boat_speed <= 0:
+        valid_speeds = [s.avg_boat_speed for s in mid_segments if s.avg_boat_speed > 0]
+        if not valid_speeds or sprint.avg_boat_speed <= 0:
             return 0.0
 
-        mid_avg_speed = statistics.mean([s.avg_boat_speed for s in mid_segments if s.avg_boat_speed > 0])
+        mid_avg_speed = statistics.mean(valid_speeds)
         if mid_avg_speed <= 0:
             return 0.0
 
@@ -239,3 +260,91 @@ class MetricsCalculator:
 
         trend = late_fatigue - early_fatigue
         return max(-1, min(1, trend))
+
+    def _calculate_corrected_avg_speed(
+        self,
+        rhythm_segments: List[RhythmSegment],
+        env_factors: EnvCorrectionFactors
+    ) -> float:
+        """计算环境修正后的平均船速"""
+        corrected_speeds = [s.corrected_speed for s in rhythm_segments if s.corrected_speed > 0]
+        if corrected_speeds:
+            return statistics.mean(corrected_speeds)
+        return 0.0
+
+    def _identify_performance_issues(
+        self, rhythm_segments: List[RhythmSegment]
+    ) -> List[SegmentPerformanceIssue]:
+        """识别各分段的性能问题及主要原因"""
+        issues = []
+
+        for seg in rhythm_segments:
+            if not seg.performance_drop_causes:
+                continue
+
+            seg_name = RACE_SEGMENTS[seg.segment_id][2]
+
+            scores = {
+                PerformanceDropCause.DRUM_LATENCY: seg.drum_latency_score,
+                PerformanceDropCause.PADDLE_FATIGUE: seg.fatigue_score,
+                PerformanceDropCause.SPEED_DROP: seg.speed_drop_score,
+            }
+
+            sorted_causes = sorted(scores.items(), key=lambda x: x[1], reverse=True)
+            primary_cause, severity = sorted_causes[0]
+
+            if severity < 0.3:
+                continue
+
+            contributing = []
+            if seg.drum_latency_score > 0.3:
+                contributing.append(f"鼓点间隔波动显著")
+            if seg.fatigue_score > 0.3:
+                contributing.append(f"疲劳度达{seg.fatigue_score:.0%}")
+            if seg.speed_drop_score > 0.3:
+                contributing.append(f"船速下降{seg.speed_drop_score:.0%}")
+            if not seg.is_stable:
+                contributing.append("节奏不稳定")
+            if seg.has_chaos:
+                contributing.append("存在乱桨现象")
+
+            desc_map = {
+                PerformanceDropCause.DRUM_LATENCY: f"鼓点节奏不稳，间隔变异系数偏高，划手难以跟随",
+                PerformanceDropCause.PADDLE_FATIGUE: f"划手体能下降明显，桨频和力度都出现衰减",
+                PerformanceDropCause.SPEED_DROP: f"船速较前段明显下降，偏离目标配速",
+                PerformanceDropCause.WEATHER_FACTOR: f"受水流或风向影响，客观条件不利",
+                PerformanceDropCause.UNKNOWN: f"综合因素导致性能波动",
+            }
+
+            issues.append(SegmentPerformanceIssue(
+                segment_id=seg.segment_id,
+                segment_name=seg_name,
+                primary_cause=primary_cause,
+                severity=severity,
+                description=desc_map.get(primary_cause, "性能下降"),
+                contributing_factors=contributing
+            ))
+
+        return issues
+
+    def _calculate_impact_score(
+        self, rhythm_segments: List[RhythmSegment], cause_type: str
+    ) -> float:
+        """计算某类原因对全程的影响得分 (0-1)"""
+        if not rhythm_segments:
+            return 0.0
+
+        scores = []
+        for seg in rhythm_segments:
+            if cause_type == "drum":
+                scores.append(seg.drum_latency_score)
+            elif cause_type == "fatigue":
+                scores.append(seg.fatigue_score)
+            elif cause_type == "speed":
+                scores.append(seg.speed_drop_score)
+            else:
+                scores.append(0.0)
+
+        if scores:
+            return statistics.mean(scores)
+        return 0.0
